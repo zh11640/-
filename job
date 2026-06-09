@@ -1,0 +1,218 @@
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression, LinearRegression
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score,mean_squared_error, r2_score, classification_report
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+#解决图表显示的问题
+plt.rcParams['font.sans-serif'] = ['SimHei']  # Windows系统
+plt.rcParams['axes.unicode_minus'] = False
+
+#数据处理函数
+def load_and_preprocess_data(num=120, test_size=0.2, random_seed=111):
+    np.random.seed(random_seed)
+    #生成数据集
+    data = []
+    for i in range(1, num + 1):
+        id = i
+        gender = np.random.randint(0, 2)  # 性别
+        absence = np.random.randint(0, 6)  # 缺勤
+        study_hour = np.random.randint(2, 10)  # 每周学习时长
+        homework = np.random.randint(1, 6)  # 作业情况
+        class_perf = np.random.randint(1, 6)  # 课堂表现
+        quiz1 = np.random.randint(30, 100)  # 小测
+        quiz2 = np.random.randint(30, 100)  # 小测
+        final_score = quiz1 * 0.4 + quiz2 * 0.4 + study_hour * 2 - absence * 1.5  # 期末成绩
+        final_score = final_score + np.random.randint(-5, 6)
+        final_score = max(0, min(100, round(final_score)))
+        if final_score < 60:
+            warn_label = 1  # 预警
+        else:
+            warn_label = 0
+        data.append([id, gender, absence, study_hour, homework, class_perf, quiz1, quiz2, final_score, warn_label])
+    columns = ['id', 'gender', 'absence', 'study_hour', 'homework', 'class_perf', 'quiz1', 'quiz2', 'final_score',
+               'warn_label']
+    df = pd.DataFrame(data, columns=columns)
+    df.to_csv("student_data.csv", index=False, encoding="utf-8-sig")
+    df = pd.read_csv("student_data.csv", encoding="utf-8-sig")
+
+    # 规范数据集
+    df = df.drop_duplicates()  # 删除重复数据
+    df = df.dropna()  # 删除缺失数据
+
+    # 划分数据集
+    feature_cols = ['gender', 'absence', 'study_hour', 'homework', 'class_perf', 'quiz1', 'quiz2']
+    X = df[feature_cols]
+    y_regression = df['final_score']
+    y_classification = df['warn_label']
+    X_train, X_test, y_train_reg, y_test_reg = train_test_split(X, y_regression, test_size=test_size, random_state=random_seed)
+    X_train, X_test, y_train_cla, y_test_cla = train_test_split(X, y_classification, test_size=test_size, random_state=random_seed)
+    test_indices = X_test.index  # 保存原始DataFrame的索引
+    scaler = StandardScaler()
+    X_train = scaler.fit_transform(X_train)
+    X_test = scaler.transform(X_test)
+
+    return X_train, X_test, y_train_reg, y_test_reg, y_train_cla, y_test_cla, test_indices, feature_cols, df
+
+#回归模型训练函数
+def train_regression_model(X_train, y_train_reg, model_name='linear'):
+    if model_name == 'linear':
+        model = LinearRegression()
+    elif model_name == 'randomforest':
+        model = RandomForestRegressor(n_estimators=100, random_state=42)
+    else:
+        raise ValueError("model_name 必须是 'linear' 或 'randomforest'")
+    model.fit(X_train, y_train_reg)
+    return model
+
+#分类模型训练函数
+def train_classification_model(X_train, y_train_cla, model_name='logistic'):
+    if model_name == 'logistic':
+        model = LogisticRegression(max_iter=1000, random_state=42)
+    elif model_name == 'randomforest':
+        model = RandomForestClassifier(n_estimators=100, random_state=42)
+    else:
+        raise ValueError("model_name 必须是 'logistic' 或 'randomforest'")
+    model.fit(X_train, y_train_cla)
+    return model
+
+#回归模型评估函数
+def eval_reg(y_true,y_pred,name):
+    rmse=np.sqrt(mean_squared_error(y_true,y_pred))
+    eval_reg_re={"模型名称":name,
+        "RMSE":round(rmse,4),
+        "R²":round(r2_score(y_true,y_pred),4)}
+    return eval_reg_re
+
+#分类模型评估函数
+def eval_cla(y_true,y_pred,name):
+    eval_cla_re={"模型名称": name,
+        "Accuracy":round(accuracy_score(y_true,y_pred),4),
+        "Precision":round(precision_score(y_true,y_pred,average="macro"),4),
+        "Recall":round(recall_score(y_true,y_pred,average="macro"),4),
+        "F1-score":round(f1_score(y_true,y_pred,average="macro"),4)}
+    return eval_cla_re
+
+# 图1：回归模型预测效果对比函数
+def plot_regression_comparison(y_test_reg, y_pred_linear, y_pred_rf_reg):
+    plt.figure(figsize=(10, 6))  # 创建画布
+    plt.scatter(y_test_reg, y_pred_linear, alpha=0.7, label='线性回归', color='#1f77b4', s=60)  # 绘制散点图
+    plt.scatter(y_test_reg, y_pred_rf_reg, alpha=0.7, label='随机森林', color='#2ca02c', s=60)
+    plt.plot([0, 100], [0, 100], 'r--', linewidth=2, label='理想预测线')  # 预测线
+    plt.title('回归模型预测效果对比', fontsize=14, pad=15)  # 标题
+    plt.xlabel('真实成绩', fontsize=12)  # 标签
+    plt.ylabel('预测成绩', fontsize=12)
+    plt.legend(fontsize=11)
+    plt.grid(alpha=0.3)  # 网格线
+    plt.xlim(0, 100)  # 轴的范围
+    plt.ylim(0, 100)
+    plt.tight_layout()  # 调整子图间距
+
+# 图2：特征相关性热力图函数
+def plot_correlation_heatmap(df, feature_cols):
+    plt.figure(figsize=(9, 7))  # 创建画布
+    corr = df[feature_cols + ['final_score']].corr()  # 计算所有特征与期末成绩的相关性
+    sns.heatmap(corr, annot=True, cmap='RdBu_r', fmt='.2f', square=True,
+                linewidths=0.5, annot_kws={"size": 10})  # 绘制热力图
+    plt.title('特征相关性热力图', fontsize=14, pad=15)
+    plt.xticks(rotation=45, ha='right')
+    plt.tight_layout()
+
+# 图3：学业预警人数对比函数
+def plot_warning_counts(df):
+    plt.figure(figsize=(8, 6))
+    warn_counts = df['warn_label'].value_counts().sort_index()  # 计算是否预警的学生人数
+    labels = ['正常学生', '需要预警学生']
+    colors = ['#2ca02c', '#d62728']
+    bars = plt.bar(labels, warn_counts.values, color=colors, alpha=0.8, width=0.6)  # 绘制柱状图
+    plt.title('学业预警人数对比', fontsize=14, pad=15)
+    plt.ylabel('学生人数', fontsize=12)
+    plt.grid(axis='y', alpha=0.3)  # 显示网格线
+    for bar in bars:  # 在柱上逐步增加
+        height = bar.get_height()
+        plt.text(bar.get_x() + bar.get_width() / 2., height,
+                 f'{int(height)}人',
+                 ha='center', va='bottom', fontsize=12)
+    plt.tight_layout()
+
+# 图4：测试成绩和真实成绩的比较函数
+def plot_score_comparison(df, test_indices, y_test_reg, y_pred_linear, y_pred_rf_reg):
+    plt.figure(figsize=(16, 7))
+    test_student_ids = df.loc[test_indices, 'id'].values  # 用保存的索引获取学生ID
+    sorted_idx = np.argsort(test_student_ids)  # 按ID从小到大排列的索引顺序
+    sorted_ids = test_student_ids[sorted_idx]  # 排序后的学生 ID 数组
+    sorted_true = y_test_reg.values[sorted_idx]  # 重新排列真实成绩数组
+    sorted_linear = y_pred_linear[sorted_idx]  # 重新排列线性回归预测成绩数组
+    sorted_rf = y_pred_rf_reg[sorted_idx]  # 重新排列随机森林预测成绩数组
+
+    x = np.arange(len(sorted_ids))
+    width = 0.3  # 柱子宽度
+    # 绘制柱状图
+    bar_true = plt.bar(x - width, sorted_true, width, label='原始真实成绩', color='#ff7f0e', alpha=0.8)
+    bar_linear = plt.bar(x, sorted_linear, width, label='线性回归预测成绩', color='#1f77b4', alpha=0.8)
+    bar_rf = plt.bar(x + width, sorted_rf, width, label='随机森林预测成绩', color='#2ca02c', alpha=0.8)
+
+    def add_value_labels(bars):
+        """辅助函数：在柱子顶部添加数值标签"""
+        for bar in bars:
+            height = bar.get_height()
+            plt.text(bar.get_x() + bar.get_width() / 2., height,
+                     f'{height:.1f}',  # 保留1位小数
+                     ha='center', va='bottom', fontsize=6, fontweight='light')
+
+    # 为三组柱子分别添加数值
+    add_value_labels(bar_true)
+    add_value_labels(bar_linear)
+    add_value_labels(bar_rf)
+
+    plt.title('测试集24名学生 期末成绩预测vs原始成绩 对比', fontsize=16, pad=20)
+    plt.xlabel('学生ID', fontsize=13)
+    plt.ylabel('期末成绩（分）', fontsize=13)
+    plt.xticks(x, sorted_ids, rotation=45)
+    plt.legend(fontsize=12)
+    plt.grid(axis='y', alpha=0.3, linestyle='--')
+    plt.ylim(0, 100)  # 成绩范围0-100
+    plt.tight_layout()
+
+if __name__ == '__main__':
+    X_train, X_test, y_train_reg, y_test_reg, y_train_cla, y_test_cla, test_indices, feature_cols, df = load_and_preprocess_data(
+        num=120, test_size=0.2, random_seed=111)
+    #模型训练和预测
+    print("开始训练模型...")
+    linear_reg = train_regression_model(X_train, y_train_reg, 'linear')
+    rf_reg = train_regression_model(X_train, y_train_reg, 'randomforest')
+
+    lr_cla = train_classification_model(X_train, y_train_cla, 'logistic')
+    rf_cla = train_classification_model(X_train, y_train_cla, 'randomforest')
+
+    y_pred_linear = linear_reg.predict(X_test)
+    y_pred_rf_reg = rf_reg.predict(X_test)
+    y_pred_lr = lr_cla.predict(X_test)
+    y_pred_rf_cla = rf_cla.predict(X_test)
+
+    #模型评估
+    res_reg1=eval_reg(y_test_reg, y_pred_rf_reg, "随机森林")
+    res_reg2=eval_reg(y_test_reg, y_pred_linear, "线性回归")
+
+    res_cla1=eval_cla(y_test_cla, y_pred_rf_cla, "随机森林")
+    res_cla2=eval_cla(y_test_cla, y_pred_lr, "逻辑回归")
+
+    print("\n===== 回归模型评估结果 =====")
+    print(pd.DataFrame([res_reg1, res_reg2]))
+    print("===== 分类模型评估结果 =====")
+    print(pd.DataFrame([res_cla1,res_cla2]))
+
+    #生成可视化图表
+    print("\n正在生成可视化图表...")
+    plot_regression_comparison(y_test_reg, y_pred_linear, y_pred_rf_reg)
+    plot_correlation_heatmap(df, feature_cols)
+    plot_warning_counts(df)
+    plot_score_comparison(df, test_indices, y_test_reg, y_pred_linear, y_pred_rf_reg)
+
+    # 显示所有图表
+    plt.show()
+    print("可视化完成！")
